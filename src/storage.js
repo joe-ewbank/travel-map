@@ -1,31 +1,52 @@
-// Saving trips in the browser's localStorage: a small key/value store that
-// survives page refreshes. It only lives in THIS browser on THIS computer.
+// Saving things in the browser's localStorage: a small key/value store that
+// survives page refreshes. It only lives in THIS browser on THIS device.
 // When we add a backend later, this is the only file that needs to change.
-import { DEFAULT_TRIPS } from './places';
 
 // The "v1" lets us change the data format later without reading old data wrongly.
-const STORAGE_KEY = 'heatmap-trips-v1';
+const TRIPS_KEY = 'heatmap-trips-v1';
+const PROFILE_KEY = 'heatmap-profile-v1';
+
+// Reads a saved value and turns it back from text into data.
+// Returns null if there's nothing saved or anything goes wrong.
+// (localStorage can throw errors, e.g. in some private-browsing modes.)
+function load(key) {
+  try {
+    const saved = localStorage.getItem(key);
+    return saved ? JSON.parse(saved) : null;
+  } catch {
+    return null;
+  }
+}
+
+function save(key, value) {
+  try {
+    // localStorage can only hold text, so we turn the data into JSON text.
+    localStorage.setItem(key, JSON.stringify(value));
+  } catch {
+    // If saving fails, the app still works; it just won't survive a refresh.
+  }
+}
 
 export function loadTrips() {
-  // localStorage can throw an error (e.g. in private browsing), so we wrap it
-  // in try/catch and fall back to the examples if anything goes wrong.
-  try {
-    const saved = localStorage.getItem(STORAGE_KEY);
-    if (saved) {
-      const trips = JSON.parse(saved); // turn the saved text back into an array
-      if (Array.isArray(trips)) return trips;
-    }
-  } catch {
-    // ignore and use the defaults below
-  }
-  return DEFAULT_TRIPS;
+  const trips = load(TRIPS_KEY);
+  if (!Array.isArray(trips)) return []; // first visit: start with an empty map
+  // Older versions of the app started everyone with example trips
+  // (ids like "example-london"). Remove those so they don't skew the stats.
+  return trips.filter((t) => !String(t.id).startsWith('example-'));
 }
 
 export function saveTrips(trips) {
-  try {
-    // localStorage can only hold text, so we turn the array into JSON text.
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(trips));
-  } catch {
-    // If saving fails, the app still works; trips just won't survive a refresh.
-  }
+  save(TRIPS_KEY, trips);
+}
+
+// The profile is either:
+//   null                -> first visit, show the welcome screen
+//   { skipped: true }   -> they chose "Skip for now"
+//   { birthYear, birthMonth, hometown } -> filled in
+export function loadProfile() {
+  return load(PROFILE_KEY);
+}
+
+export function saveProfile(profile) {
+  save(PROFILE_KEY, profile);
 }
