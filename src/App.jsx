@@ -1,16 +1,12 @@
 import { useEffect, useRef, useState } from 'react';
 import HeatMap from './HeatMap';
-import AddTripForm from './AddTripForm';
+import PlacesPicker from './PlacesPicker';
 import TripList from './TripList';
 import StatsBar from './StatsBar';
 import Welcome from './Welcome';
 import { loadTrips, saveTrips, loadProfile, saveProfile } from './storage';
-import { distanceKm } from './places';
+import { distanceKm, SAME_PLACE_KM } from './places';
 import { countryAt } from './geocode';
-
-// If a new trip is within this distance of one you already have,
-// we treat it as the same place and add the days together.
-const SAME_PLACE_KM = 15;
 
 export default function App() {
   // The list of trips lives here, in App, because the map, the side panel
@@ -18,8 +14,11 @@ export default function App() {
   // Passing loadTrips (without calling it) means it only runs on first load.
   const [trips, setTrips] = useState(loadTrips);
   const [profile, setProfile] = useState(loadProfile);
-  // Show the welcome pop-up on the very first visit (nothing saved yet).
-  const [showWelcome, setShowWelcome] = useState(() => loadProfile() === null);
+  // Which version of the welcome pop-up is showing:
+  //   'first' = both steps (very first visit, nothing saved yet)
+  //   'edit'  = just your details (opened with the ⚙ button)
+  //   null    = hidden
+  const [welcome, setWelcome] = useState(() => (loadProfile() === null ? 'first' : null));
 
   // Whenever "trips" or "profile" changes, save it to the browser.
   useEffect(() => {
@@ -56,6 +55,8 @@ export default function App() {
     if (missing.length > 0) lookUpAll();
   }, [trips]);
 
+  // From the search: if you've already been there, ADD the days
+  // (e.g. a second visit to the same city).
   function addTrip(newTrip) {
     // We pass a function to setTrips that receives the current list (prev)
     // and returns a NEW list. React state should be replaced, never edited in place.
@@ -68,36 +69,71 @@ export default function App() {
     });
   }
 
+  // From the city grid: SET the time for that city (add it, or change it).
+  function setTripDays(city, days) {
+    setTrips((prev) => {
+      const existing = prev.find((t) => distanceKm(t, city) < SAME_PLACE_KM);
+      if (existing) {
+        return prev.map((t) => (t === existing ? { ...t, days } : t));
+      }
+      return [
+        ...prev,
+        {
+          id: city.id,
+          name: city.name,
+          lat: city.lat,
+          lng: city.lng,
+          countryCode: city.countryCode,
+          days,
+        },
+      ];
+    });
+  }
+
   function removeTrip(id) {
     setTrips((prev) => prev.filter((t) => t.id !== id));
   }
 
-  function handleSaveProfile(newProfile) {
-    setProfile(newProfile);
-    setShowWelcome(false);
+  // Skipping on the first visit: remember that, so we don't ask every time.
+  function handleSkipProfile() {
+    if (profile === null) setProfile({ skipped: true });
   }
 
   function handleCloseWelcome() {
-    // Skipping on the first visit: remember that, so we don't ask every time.
-    if (profile === null) setProfile({ skipped: true });
-    setShowWelcome(false);
+    handleSkipProfile(); // in case the pop-up closes before anything was saved
+    setWelcome(null);
   }
+
+  // The hometown, if you've given one (a skipped profile has none).
+  const hometown = profile?.hometown ?? null;
 
   return (
     <>
       <HeatMap trips={trips} />
-      <StatsBar trips={trips} profile={profile} onEditProfile={() => setShowWelcome(true)} />
+      <StatsBar trips={trips} profile={profile} onEditProfile={() => setWelcome('edit')} />
       <aside className="panel">
-        <AddTripForm onAdd={addTrip} />
+        <PlacesPicker
+          trips={trips}
+          hometown={hometown}
+          onSetDays={setTripDays}
+          onAdd={addTrip}
+          onRemove={removeTrip}
+        />
         <TripList trips={trips} onRemove={removeTrip} />
       </aside>
-      {/* "&&" here means: only draw the pop-up when showWelcome is true */}
-      {showWelcome && (
+      {/* "&&" here means: only draw the pop-up when "welcome" isn't null */}
+      {welcome && (
         <Welcome
+          isFirstVisit={welcome === 'first'}
           // A skipped profile has nothing to pre-fill, so treat it like "not set".
           profile={profile?.skipped ? null : profile}
-          onSave={handleSaveProfile}
+          onSave={setProfile}
+          onSkip={handleSkipProfile}
           onClose={handleCloseWelcome}
+          trips={trips}
+          onSetDays={setTripDays}
+          onAdd={addTrip}
+          onRemove={removeTrip}
         />
       )}
     </>
